@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"errors"
+	"log"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -743,6 +744,8 @@ type EntryInput struct {
 	Translation []string
 	Fuzzy       bool
 	Comment     string
+	// AIUsed: the text came from the editor's "Terjemahkan dengan AI" (the person may have edited it)
+	AIUsed bool
 }
 
 // SaveEntry stores a translation. It fails with ErrEntryConflict when someone
@@ -777,6 +780,12 @@ func (s *Service) SaveEntry(ctx context.Context, user *models.User, c *models.Ca
 	saved, err := s.Entry(ctx, c, id)
 	if err == nil {
 		s.activity.EntrySaved(ctx, user, c, &before, saved)
+		// a language model drafted this text: commits to repositories disclose it
+		if (before.Origin == models.OriginAI || in.AIUsed) && saved.IsTranslated() {
+			if err := s.catalogs.MarkAIAssisted(ctx, c.ID, saved.KeyHash()); err != nil {
+				log.Printf("catalog %d: mark AI-assisted: %v", c.ID, err)
+			}
+		}
 	}
 	return saved, err
 }

@@ -390,6 +390,46 @@ func (r *catalogRepository) PreTranslate(ctx context.Context, catalogID, userID 
 	return int(n), nil
 }
 
+func (r *catalogRepository) MarkAIAssisted(ctx context.Context, catalogID int64, keyHash string) error {
+	_, err := r.db.ExecContext(ctx, `INSERT INTO ai_assisted_strings (catalog_id, key_hash) VALUES ($1, $2)
+		ON CONFLICT DO NOTHING`, catalogID, keyHash)
+	return err
+}
+
+func (r *catalogRepository) AIAssisted(ctx context.Context, catalogID int64) (map[string]bool, []string, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT key_hash FROM ai_assisted_strings WHERE catalog_id = $1`, catalogID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	set := map[string]bool{}
+	for rows.Next() {
+		var h string
+		if err := rows.Scan(&h); err != nil {
+			return nil, nil, err
+		}
+		set[h] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	mrows, err := r.db.QueryContext(ctx, `SELECT model FROM ai_jobs WHERE catalog_id = $1 AND model <> ''
+		GROUP BY model ORDER BY MAX(created_at) DESC`, catalogID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer mrows.Close()
+	var models []string
+	for mrows.Next() {
+		var m string
+		if err := mrows.Scan(&m); err != nil {
+			return nil, nil, err
+		}
+		models = append(models, m)
+	}
+	return set, models, mrows.Err()
+}
+
 func (r *catalogRepository) SetRepoPath(ctx context.Context, id int64, path string) error {
 	_, err := r.db.ExecContext(ctx, `UPDATE catalogs SET repo_path = $2 WHERE id = $1`, id, path)
 	return err

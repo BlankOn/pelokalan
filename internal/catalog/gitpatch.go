@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -105,6 +107,49 @@ func TranslatorCredit(u *models.User) *gitpatch.Credit {
 	return &gitpatch.Credit{Name: u.CreditName(), Email: u.CreditEmail(), Year: time.Now().Year()}
 }
 
+// AIDisclosure tells how many of the strings a commit sends (want, keyed like ChangedTargets) started as a language
+// model's draft in Pelokalan, and the models the file's AI runs used (newest first)
+func (s *Service) AIDisclosure(ctx context.Context, c *models.Catalog, want map[string]gitpatch.Target) (int, []string) {
+	set, used, err := s.catalogs.AIAssisted(ctx, c.ID)
+	if err != nil {
+		log.Printf("catalog %d: AI-assisted strings: %v", c.ID, err)
+		return 0, nil
+	}
+	n := 0
+	for key := range want {
+		if set[models.KeyHashOf(key)] {
+			n++
+		}
+	}
+	return n, used
+}
+
+// AIDisclosureText is the commit message paragraph and trailers disclosing LLM use: n of total strings were first
+// drafted by a model ("" and nil when none was)
+func AIDisclosureText(n, total int, used []string) (string, []string) {
+	if n == 0 {
+		return "", nil
+	}
+	who := "a large language model"
+	if len(used) > 0 {
+		who = "a large language model (" + strings.Join(used, ", ") + ")"
+	}
+	strs := "strings were"
+	if total == 1 {
+		strs = "string was"
+	}
+	para := fmt.Sprintf("LLM disclosure: %d of %d %s first drafted by %s in Pelokalan,\n"+
+		"then reviewed and edited by the translator before this change was proposed.", n, total, strs, who)
+	var trailers []string
+	if len(used) == 0 {
+		used = []string{"LLM"}
+	}
+	for _, m := range used {
+		trailers = append(trailers, "Assisted-by: "+m+" (via Pelokalan)")
+	}
+	return para, trailers
+}
+
 func (s *Service) GitPatch(ctx context.Context, user *models.User, p *models.Project, catalogs []*models.Catalog, projectURL string) (*GitPatchResult, error) {
 	if s.projectFiles == nil {
 		return nil, apperr.ErrNotFound
@@ -112,6 +157,8 @@ func (s *Service) GitPatch(ctx context.Context, user *models.User, p *models.Pro
 	res := &GitPatchResult{}
 	var diffs []*gitpatch.FileDiff
 	var lines []string
+	var aiStrings, aiTotal int
+	var aiModels []string
 	for _, c := range catalogs {
 		if c.RepoPath == "" || !c.WritableBy(user.ID) {
 			continue
@@ -138,6 +185,14 @@ func (s *Service) GitPatch(ctx context.Context, user *models.User, p *models.Pro
 		res.Entries += d.Changed
 		res.Repo, res.Branch = g.GitRepo, g.GitBranch
 		lines = append(lines, fmt.Sprintf("- %s (%d)", c.RepoPath, d.Changed))
+		n, used := s.AIDisclosure(ctx, c, want)
+		aiStrings += min(n, d.Changed)
+		aiTotal += d.Changed
+		for _, m := range used {
+			if !slices.Contains(aiModels, m) {
+				aiModels = append(aiModels, m)
+			}
+		}
 	}
 	res.Files = len(diffs)
 	if res.Files == 0 {
@@ -149,7 +204,15 @@ func (s *Service) GitPatch(ctx context.Context, user *models.User, p *models.Pro
 	if len(diffs) > 1 {
 		subject = fmt.Sprintf("Update translation of %d files", len(diffs))
 	}
-	body := strings.Join(lines, "\n") + "\n\nExported from Pelokalan: " + projectURL
+	body := strings.Join(lines, "\n")
+	para, trailers := AIDisclosureText(aiStrings, aiTotal, aiModels)
+	if para != "" {
+		body += "\n\n" + para
+	}
+	body += "\n\nExported from Pelokalan: " + projectURL
+	for _, t := range trailers {
+		body += "\n" + t
+	}
 	now := time.Now()
 	res.Data = gitpatch.FormatPatch(gitpatch.Commit{AuthorName: user.CreditName(), AuthorEmail: user.CreditEmail(),
 		Date: now, Subject: subject, Body: body}, diffs)

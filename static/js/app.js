@@ -592,6 +592,14 @@
     function applyAIResult(f, res, notice) {
         var boxes = Array.prototype.slice.call(f.querySelectorAll(".tr-input"));
         pushUndo();
+        // saved with the entry: commits to repositories disclose strings a language model drafted
+        var used = f.querySelector("input[name=ai_used]");
+        if (!used) {
+            used = document.createElement("input");
+            used.type = "hidden"; used.name = "ai_used";
+            f.appendChild(used);
+        }
+        used.value = "1";
         boxes.forEach(function (ta) {
             var i = parseInt(ta.dataset.panel, 10);
             if (res.forms && res.forms[i] !== undefined) ta.value = res.forms[i];

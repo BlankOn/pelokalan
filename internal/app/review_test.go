@@ -128,7 +128,12 @@ func TestGitHubReviews(t *testing.T) {
 
 	// fixed and asked again; meanwhile someone changes another string on the branch
 	save("Close the window", "Tutup jendelanya")
-	save("Remove the directory", "Hapus direktori")
+	// this one came from the editor's "Terjemahkan dengan AI": the commit discloses it
+	{
+		id, ver := entry(t, kc, "Remove the directory")
+		kiki.post(fmt.Sprintf("/catalogs/%d/entries/%d", kc, id), url.Values{"version": {strconv.Itoa(ver)},
+			"msgstr0": {"Hapus direktori"}, "ai_used": {"1"}}).status(http.StatusOK)
+	}
 	// the popup sends it in the background and stays on the page (JSON answer, the rows refresh)
 	fetchReview := func() *response {
 		req, _ := http.NewRequest(http.MethodPost, srv.URL+fmt.Sprintf("/catalogs/%d/review", kc), strings.NewReader(""))
@@ -235,7 +240,9 @@ func TestGitHubReviews(t *testing.T) {
 	cm := commits[0]
 	if cm.AuthorEmail != kiki.Email || cm.Path != "library/os.po" || cm.Branch != "3.14" ||
 		!strings.Contains(cm.Message, "Update translation of library/os.po") || !strings.Contains(cm.Message, "Reviewed-by: ") ||
-		!strings.Contains(cm.Message, "2 strings translated") {
+		!strings.Contains(cm.Message, "2 strings translated") ||
+		!strings.Contains(cm.Message, "LLM disclosure: 1 of 2 strings were first drafted by a large language model") ||
+		!strings.Contains(cm.Message, "\nAssisted-by: LLM (via Pelokalan)\nReviewed-by: ") {
 		t.Fatalf("commit: %+v", cm)
 	}
 	body := string(cm.Data)

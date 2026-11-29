@@ -448,6 +448,7 @@ func (h *Handler) SaveEntry(w http.ResponseWriter, r *http.Request) {
 		Translation: forms,
 		Fuzzy:       r.FormValue("fuzzy") == "1",
 		Comment:     r.FormValue("comment"),
+		AIUsed:      r.FormValue("ai_used") == "1",
 	}
 
 	saved, err := h.catalogService.SaveEntry(r.Context(), user, c, eid, in)

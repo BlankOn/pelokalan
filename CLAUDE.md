@@ -790,7 +790,12 @@ web/licenses.go). Keep it in sync with go.mod and static/ when adding dependenci
   commit, requests sent back and asked for again included (`discussion.ResolvedReviewAuthors`); Last-Translator stays the
   translator. The review editor's diff (`ChangesFor` with the viewer as approver) shows the same lines. The review diff and "Lihat" (`review.Service.Changes`, `gitpatch.DiffCredit`) and the
   git patch export show the same header lines. The member's other header edits in Pelokalan are not sent. `PutFile` (one retry on conflict), author = translator's credit identity,
-  message "Update translation of <path>" + count + note + `Reviewed-by:` + project link. Only the strings a commit
+  message "Update translation of <path>" + count + note + LLM disclosure + `Assisted-by:` + `Reviewed-by:` + project link.
+  **LLM disclosure** (`catalog.AIDisclosure`/`AIDisclosureText`): `ai_assisted_strings` (migration 060, catalog + entry key
+  hash, backfilled from the activity log) marks strings whose saved text started as a model's draft (saving an AI
+  pre-translation draft, or text from "Terjemahkan dengan AI": the editor posts `ai_used=1`); a commit or git patch
+  that sends any of them says "LLM disclosure: N of M strings were first drafted by a large language model (models)…"
+  and adds `Assisted-by: <model> (via Pelokalan)` trailers (models from the file's `ai_jobs`). Only the strings a commit
   rewrote are kept (`pushed_data`, `sentEntries`) and never sent again. Before committing, `UpstreamConflicts` refuses
   (`err.review_upstream_conflict`, naming the strings) when the branch has a translation that differs from both the
   member's starting point for that string (what Pelokalan last sent for it, else the reference version) and the

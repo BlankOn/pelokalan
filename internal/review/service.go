@@ -445,7 +445,8 @@ func (s *Service) commit(ctx context.Context, reviewer *models.User, p *models.P
 		if n == 0 {
 			return apperr.New("err.review_nothing")
 		}
-		msg := s.commitMessage(p, c, owner, reviewer, r, n)
+		aiN, aiModels := s.catalogs.AIDisclosure(ctx, c, want) // strings a language model drafted
+		msg := s.commitMessage(p, c, owner, reviewer, r, n, min(aiN, n), aiModels)
 		cm, err := gh.PutFile(ctx, g.GitInstallation, g.GitRepo, g.GitBranch, c.RepoPath, data, f.SHA, msg,
 			githubapp.Person{Name: owner.CreditName(), Email: owner.CreditEmail()})
 		if errors.Is(err, githubapp.ErrConflict) && attempt == 0 {
@@ -522,7 +523,9 @@ func gitHubErr(err error, path string) error {
 }
 
 // commitMessage: what changed, who translated, who reviewed, where it was done
-func (s *Service) commitMessage(p *models.Project, c *models.Catalog, owner, reviewer *models.User, r *models.ModuleReview, n int) string {
+// commitMessage describes a commit: what changed and by whom, the request's note, the LLM disclosure when a language
+// model drafted some of the strings (aiN of n, with the models), then trailers
+func (s *Service) commitMessage(p *models.Project, c *models.Catalog, owner, reviewer *models.User, r *models.ModuleReview, n, aiN int, aiModels []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Update translation of %s\n\n", c.RepoPath)
 	strs := "strings"
@@ -533,7 +536,14 @@ func (s *Service) commitMessage(p *models.Project, c *models.Catalog, owner, rev
 	if r.Note != "" {
 		fmt.Fprintf(&b, "\n%s\n", r.Note)
 	}
+	para, trailers := catalog.AIDisclosureText(aiN, n, aiModels)
+	if para != "" {
+		fmt.Fprintf(&b, "\n%s\n", para)
+	}
 	b.WriteString("\n")
+	for _, t := range trailers {
+		b.WriteString(t + "\n")
+	}
 	if reviewer.ID != owner.ID {
 		fmt.Fprintf(&b, "Reviewed-by: %s <%s>\n", reviewer.CreditName(), reviewer.CreditEmail())
 	}

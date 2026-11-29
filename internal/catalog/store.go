@@ -48,6 +48,10 @@ type Repository interface {
 	SetUpstreamPage(ctx context.Context, id int64, page string) error
 	// SetRepoPath stores the file's path in its module group's git repository
 	SetRepoPath(ctx context.Context, id int64, path string) error
+	// MarkAIAssisted records that a string's saved translation started as a language model's draft
+	MarkAIAssisted(ctx context.Context, catalogID int64, keyHash string) error
+	// AIAssisted lists a file's strings marked by MarkAIAssisted (key hashes) and the models its AI runs used
+	AIAssisted(ctx context.Context, catalogID int64) (map[string]bool, []string, error)
 }
 
 // CommitRepository stores catalog versions
