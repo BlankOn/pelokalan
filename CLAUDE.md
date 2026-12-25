@@ -1101,6 +1101,7 @@ deploys never run stale JS/CSS.
   evaluates the Plural-Forms formula for n = 0…1000): every `msgstr[i]` is compared with `msgid_plural`; only a
   form used for at most one number, in a file with several forms, may drop a placeholder. With one form
   (Indonesian) `msgstr[0]` must have the placeholders of `msgid_plural` (issue `plural_placeholders`).
+  `rust-format` strings compare arguments (`rustArguments`: `{}` = next number, `{{` is an escape), like msgfmt.
   Downloading PO/MO from the editor while the file has problem entries asks first ("Lihat masalah" filters them).
 - Source text marks easy-to-lose whitespace at its ends (`sourceWS`, template func `srcWS`): "␣ spasi di
   akhir/awal" for spaces/tabs and a blue "↵ baris baru di akhir/awal" for line breaks (×N for several);

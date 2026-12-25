@@ -61,6 +61,47 @@ func TestValidatePluralPlaceholdersLikeMsgfmt(t *testing.T) {
 	}
 }
 
+// Rust placeholders ({}, {name}); every expectation was checked against msgfmt -c.
+func TestValidateRustFormatLikeMsgfmt(t *testing.T) {
+	id := PluralFor("nplurals=1; plural=0;", 1)
+	en := PluralFor("nplurals=2; plural=(n != 1);", 2)
+	plural := func(tr ...string) *Entry {
+		return &Entry{ID: "Added one song", IDPlural: "Added {} songs", Translation: tr, Flags: []string{"rust-format"}}
+	}
+	// the error l10n.gnome.org reported for Amberol
+	if got := ValidateWith(plural("Menambahkan satu lagu"), id); !has(got, IssuePluralPlaceholders) {
+		t.Errorf("msgstr[0] without {} must fail, got %v", got)
+	}
+	if got := ValidateWith(plural("Menambahkan {} lagu"), id); len(got) != 0 {
+		t.Errorf("msgstr[0] with {} is fine, got %v", got)
+	}
+	if got := ValidateWith(plural("Added one song", "Added {} songs"), en); len(got) != 0 {
+		t.Errorf("the singular form may drop {}, got %v", got)
+	}
+
+	cases := []struct {
+		src, tr string
+		ok      bool
+	}{
+		{"a {}", "b", false},
+		{"a {name}", "b {nama}", false},
+		{"a", "b {x}", false},
+		{"a {name}", "b {name} {name}", true},
+		{"a {} {}", "b {1} {0}", true},
+		{"a {}", "b {0}", true},
+		{"a {x:>5}", "b {x}", true},
+		{"a {{x}} {y}", "b {{z}} {y}", true},
+		{"a {{{x}}}", "b {x}", true},
+		{"50% done {}", "{} selesai 50 %", true},
+	}
+	for _, c := range cases {
+		e := &Entry{ID: c.src, Translation: []string{c.tr}, Flags: []string{"rust-format"}}
+		if got := has(ValidateWith(e, id), IssuePlaceholders); got == c.ok {
+			t.Errorf("%q -> %q: placeholder issue = %v", c.src, c.tr, got)
+		}
+	}
+}
+
 func has(list []string, s string) bool {
 	for _, v := range list {
 		if v == s {

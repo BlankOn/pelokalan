@@ -3,6 +3,7 @@ package po
 import (
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -53,6 +54,8 @@ var (
 	cFormatRe      = regexp.MustCompile(`%(?:\d+\$)?[-+ 0#']*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|L|q|j|z|t|I64|I32)?[diouxXeEfFgGaAcspn%]`)
 	pythonFormatRe = regexp.MustCompile(`%(?:\([A-Za-z0-9_]+\))?[-+ 0#]*(?:\d+|\*)?(?:\.(?:\d+|\*))?[diouxXeEfFgGcrsa%]`)
 	braceFormatRe  = regexp.MustCompile(`\{[A-Za-z0-9_.\[\]]*(?:![rsa])?(?::[^{}]*)?\}`)
+	// {{ and }} are escapes; group 1 is the argument's name or number, empty for {}
+	rustFormatRe = regexp.MustCompile(`\{\{|\}\}|\{([^\s{}:]*)(?::[^{}]*)?\s*\}`)
 )
 
 // Validate checks a translated entry for common problems and returns issue codes.
@@ -82,7 +85,7 @@ func ValidateWith(e *Entry, plural Plural) []string {
 		add(IssuePluralCount)
 	}
 
-	re := formatRegexp(e)
+	find := placeholderFinder(e)
 	for i, tr := range e.Translation {
 		src := e.ID
 		if i > 0 && e.IsPlural() {
@@ -106,7 +109,7 @@ func ValidateWith(e *Entry, plural Plural) []string {
 		if want := markupTags(src); len(want) > 0 && !equal(want, markupTags(tr)) {
 			add(IssueMarkup)
 		}
-		if re != nil {
+		if find != nil {
 			// like msgfmt -c: every plural form is checked against msgid_plural. Only a
 			// form used for at most one number (e.g. "one file" for n == 1), in a file with
 			// several forms, may leave out a placeholder. With a single form (Indonesian,
@@ -115,8 +118,8 @@ func ValidateWith(e *Entry, plural Plural) []string {
 			if e.IsPlural() {
 				ref = e.IDPlural
 			}
-			want := placeholders(re, ref)
-			got := placeholders(re, tr)
+			want := find(ref)
+			got := find(tr)
 			relaxed := e.IsPlural() && len(e.Translation) > 1 && plural.SingleValue(i)
 			if relaxed && len(got) < len(want) && subset(got, want) {
 				continue
@@ -133,19 +136,51 @@ func ValidateWith(e *Entry, plural Plural) []string {
 	return issues
 }
 
-func formatRegexp(e *Entry) *regexp.Regexp {
+// placeholderFinder returns the function that lists a text's placeholders in the entry's
+// format, nil when the entry has no format flag
+func placeholderFinder(e *Entry) func(string) []string {
+	with := func(re *regexp.Regexp) func(string) []string {
+		return func(s string) []string { return placeholders(re, s) }
+	}
 	switch {
+	case e.HasFlag("rust-format"):
+		return rustArguments
 	case e.HasFlag("python-brace-format"):
-		return braceFormatRe
+		return with(braceFormatRe)
 	case e.HasFlag("python-format"):
-		return pythonFormatRe
+		return with(pythonFormatRe)
 	}
 	for _, f := range e.Flags {
 		if strings.HasSuffix(f, "-format") && !strings.HasPrefix(f, "no-") {
-			return cFormatRe
+			return with(cFormatRe)
 		}
 	}
 	return nil
+}
+
+// rustArguments lists the arguments a Rust format string uses, each once, like msgfmt -c
+// compares them: {} takes the next number ("{} {}" uses the same arguments as "{1} {0}"),
+// and repeating an argument or changing its format spec makes no difference.
+func rustArguments(s string) []string {
+	var out []string
+	seen := map[string]bool{}
+	next := 0
+	for _, m := range rustFormatRe.FindAllStringSubmatch(s, -1) {
+		if m[0] == "{{" || m[0] == "}}" {
+			continue
+		}
+		arg := m[1]
+		if arg == "" {
+			arg = strconv.Itoa(next)
+			next++
+		}
+		if !seen[arg] {
+			seen[arg] = true
+			out = append(out, arg)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func placeholders(re *regexp.Regexp, s string) []string {
